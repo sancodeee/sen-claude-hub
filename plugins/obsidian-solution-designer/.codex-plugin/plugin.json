@@ -1,6 +1,6 @@
 {
   "name": "obsidian-solution-designer",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Create reviewable backend and full-stack designs for pending software changes with end-to-end scenarios and field-level contracts.",
   "author": {
     "name": "sen"
@@ -9,7 +9,7 @@
   "interface": {
     "displayName": "需求驱动详细方案设计",
     "shortDescription": "为人工评审与开发交接编写业务场景连贯、接口和数据库字段完整的详细设计",
-    "longDescription": "沿真实业务过程说明关键规则、系统职责、前后端交互与失败恢复，给出完整 REST 和数据库字段契约及可观察验收。仅在关键事实核验后交付设计。",
+    "longDescription": "从业务全流程图读懂总体方案，按章节查阅业务规则、后端系统与前后端交互、字段级 API 和数据库设计及验收标准。复杂的局部交互可就近配图。",
     "developerName": "sen",
     "category": "Productivity",
     "capabilities": [

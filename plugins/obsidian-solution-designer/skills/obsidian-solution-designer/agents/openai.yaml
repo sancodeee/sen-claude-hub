@@ -1,4 +1,4 @@
 interface:
   display_name: "需求驱动详细方案设计"
   short_description: "为人工评审与开发交接编写业务场景连贯、接口和数据库字段完整的详细设计"
-  default_prompt: "请使用 $obsidian-solution-designer 为这个待实现需求编写可供评审和开发的详细设计，写清业务规则、前后端交互、REST 与数据字段契约及验收。"
+  default_prompt: "请使用 $obsidian-solution-designer 为这个待实现需求编写可供评审和开发的详细设计，用全流程图说明业务，在独立章节给出 API 与数据库字段设计及验收标准。"

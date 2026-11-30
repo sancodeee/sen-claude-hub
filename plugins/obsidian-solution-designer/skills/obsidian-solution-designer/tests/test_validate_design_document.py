@@ -21,6 +21,13 @@ DATA_FIELDS = """| 字段名 | 类型 | 约束与含义 |
 | id | BIGINT | 主键，非空 |"""
 
 
+OVERVIEW_DIAGRAM = """```mermaid
+flowchart LR
+    caller["调用方按标识查询"] --> auth{"允许读取该记录？"}
+    auth -->|是| result["返回示例详情"]
+    auth -->|否| denied["返回权限错误"]
+```"""
+
 VALID_DOCUMENT = """---
 title: 示例详细设计方案
 aliases:
@@ -49,72 +56,54 @@ source:
 > [!summary] 文档定位
 > 作为实现设计基线。
 
-## 设计目标与范围
+## 1. 需求背景与设计目标
 提供经过鉴权的示例查询能力，不调整现有写入流程。
-## 设计依据与关联文档
+### 需求依据
 参考 [[示例需求]]。
-## 总体架构
-请求由现有示例模块处理，数据仍归属该模块。
-## 全流程交互设计
+## 2. 业务流程设计
+### 2.1 业务全流程图
+
+""" + OVERVIEW_DIAGRAM + """
+
+调用方读取一条示例记录，权限决定是否返回详情。
+
+
 | 场景 | 触发与主体 | 调用与契约 | 处理与数据状态 | 结果与反馈 | 异常恢复与验收 |
 | --- | --- | --- | --- | --- | --- |
 | FLOW-01 示例查询 | 已授权调用方发起查询 | API-01 | 示例模块读取 DATA-01，不改变业务状态 | 返回查询结果 | ERR-01；AC-01 |
 
 ### FLOW-01 示例查询
 调用方发起查询，服务校验后返回结果，失败时返回稳定错误码。
-## 接口契约
+## 3. 业务规则设计
+调用方只能查询其授权范围内的记录。
+
+### ERR-01 查询失败恢复
+参数错误由调用方修正，基础设施错误停止自动重试并告警。
+
+## 4. 后端系统设计
+请求由现有示例模块处理，数据仍归属该模块。
+
+## 5. API 接口设计
 ### API-01 示例查询接口
 `GET /api/examples/{id}` 返回示例详情。
 """ + REQUEST_AND_RESPONSE + """
-## 数据模型与数据库设计
+## 6. 数据库设计
 ### DATA-01 示例实体
 沿用现有示例实体，不新增或调整数据库字段。
 """ + DATA_FIELDS + """
-## 异常与恢复
-### ERR-01 查询失败恢复
-参数错误由调用方修正，基础设施错误停止自动重试并告警。
-## 验收与实现设计就绪检查
+## 7. 验收标准
 ### AC-01 示例查询验收
 查询成功和参数错误场景均具有可观察结果。
 """
 
-VALID_FULLSTACK_DOCUMENT = VALID_DOCUMENT.replace(
-    "  - backend\n",
-    "  - fullstack\n",
-).replace(
-    "design_mode: backend",
-    "design_mode: fullstack",
-).replace(
-    "## 总体架构\n",
-    "## 前端设计\n页面入口、权限、页面状态和失败恢复均已定义。\n"
-    "## 总体架构\n",
-)
+INTERACTION = """## 5. 前后端交互设计
+### 查看示例详情
+用户在详情页发起 API-01。页面成功时展示记录，越权时提示无权访问。
+"""
 
-VALID_COMPACT_BACKEND_DOCUMENT = VALID_DOCUMENT.replace(
-    "## 设计目标与范围\n提供经过鉴权的示例查询能力，不调整现有写入流程。\n"
-    "## 设计依据与关联文档\n参考 [[示例需求]]。",
-    "## 设计概览\n"
-    "### 设计目标与范围\n提供经过鉴权的示例查询能力，不调整现有写入流程。\n"
-    "### 设计依据与关联文档\n参考 [[示例需求]]。",
-).replace(
-    "## 接口契约\n### API-01 示例查询接口",
-    "## 契约附录\n### API-01 示例查询接口契约",
-).replace(
-    "## 数据模型与数据库设计\n### DATA-01 示例实体",
-    "### DATA-01 示例实体数据模型与数据库设计",
-)
-
-VALID_COMPACT_FULLSTACK_DOCUMENT = VALID_COMPACT_BACKEND_DOCUMENT.replace(
-    "  - backend\n",
-    "  - fullstack\n",
-).replace(
-    "design_mode: backend",
-    "design_mode: fullstack",
-).replace(
-    "## 总体架构\n",
-    "## 前端设计\n页面入口、权限、页面状态和失败恢复均已定义。\n"
-    "## 总体架构\n",
-)
+VALID_FULLSTACK_DOCUMENT = VALID_DOCUMENT.replace("backend", "fullstack").replace(
+    "## 5. API 接口设计", INTERACTION + "\n## 6. API 接口设计"
+).replace("## 6. 数据库设计", "## 7. 数据库设计").replace("## 7. 验收标准", "## 8. 验收标准")
 
 
 class ValidateDesignDocumentTest(unittest.TestCase):
@@ -130,25 +119,137 @@ class ValidateDesignDocumentTest(unittest.TestCase):
     def test_valid_fullstack_document_passes(self):
         self.assertEqual([], self.validate_text(VALID_FULLSTACK_DOCUMENT, "fullstack"))
 
-    def test_frontend_behavior_can_use_a_business_subheading(self):
-        empty_section = VALID_FULLSTACK_DOCUMENT.replace(
-            "## 前端设计\n页面入口、权限、页面状态和失败恢复均已定义。\n",
-            "## 前端设计\n",
-        )
-        fake_subheading = VALID_FULLSTACK_DOCUMENT.replace(
-            "## 前端设计\n页面入口、权限、页面状态和失败恢复均已定义。\n",
-            "### 前端接口\n页面入口、权限、页面状态和失败恢复均已定义。\n",
-        )
-        self.assertTrue(any("内容为空" in e for e in self.validate_text(empty_section, "fullstack")))
-        self.assertEqual([], self.validate_text(fake_subheading, "fullstack"))
+    def test_overview_is_required_in_both_modes_even_if_local_section_has_a_diagram(self):
+        for mode, document in (("backend", VALID_DOCUMENT), ("fullstack", VALID_FULLSTACK_DOCUMENT)):
+            with self.subTest(mode=mode):
+                moved = document.replace(OVERVIEW_DIAGRAM, "").replace(
+                    "### FLOW-01 示例查询", "### FLOW-01 示例查询\n" + OVERVIEW_DIAGRAM
+                )
+                self.assertTrue(any("缺少有业务连线" in e for e in self.validate_text(moved, mode)))
 
-    def test_compact_six_section_backend_document_passes(self):
-        self.assertEqual(6, VALID_COMPACT_BACKEND_DOCUMENT.count("\n## "))
-        self.assertEqual([], self.validate_text(VALID_COMPACT_BACKEND_DOCUMENT))
+    def test_only_a_connected_flowchart_counts_as_overview(self):
+        for diagram in (
+            "<!--\n" + OVERVIEW_DIAGRAM + "\n-->",
+            "flowchart LR\n A --> B",
+            "```mermaid\nsequenceDiagram\n A->>B: 查询\n```",
+            "```mermaid\nflowchart TD\n A[只有一个节点]\n %% A --> B\n```",
+            '```mermaid\nflowchart LR\n A["标签内 A --> B"]\n```',
+            "```mermaid\nflowchart LR\n A[标签内 A --> B]\n```",
+        ):
+            with self.subTest(diagram=diagram):
+                errors = self.validate_text(VALID_DOCUMENT.replace(OVERVIEW_DIAGRAM, diagram))
+                self.assertTrue(any("缺少有业务连线" in e for e in errors))
 
-    def test_compact_seven_section_fullstack_document_passes(self):
-        self.assertEqual(7, VALID_COMPACT_FULLSTACK_DOCUMENT.count("\n## "))
-        self.assertEqual([], self.validate_text(VALID_COMPACT_FULLSTACK_DOCUMENT, "fullstack"))
+    def test_graph_syntax_hexagonal_nodes_and_local_sequence_are_allowed(self):
+        document = VALID_DOCUMENT.replace(
+            OVERVIEW_DIAGRAM, "~~~mermaid\ngraph TB\n A{{校验权限}} -.->|通过| B[展示详情]\n~~~"
+        ).replace("## 5. API 接口设计", "```mermaid\nsequenceDiagram\n 客户端->>服务: 查询详情\n```\n\n## 5. API 接口设计")
+        self.assertEqual([], self.validate_text(document))
+
+    def test_placeholder_inside_flowchart_is_reported(self):
+        errors = self.validate_text(VALID_DOCUMENT.replace("调用方按标识查询", "{{实际入口}}"))
+        self.assertTrue(any("图存在未替换占位符" in e for e in errors))
+
+    def test_obsidian_comment_cannot_supply_the_overview(self):
+        document = VALID_DOCUMENT.replace(OVERVIEW_DIAGRAM, "前文 %%\n" + OVERVIEW_DIAGRAM + "\n%% 后文。")
+        self.assertTrue(any("缺少有业务连线" in e for e in self.validate_text(document)))
+
+    def test_literal_percent_pairs_and_mermaid_comments_preserve_visible_content(self):
+        document = VALID_DOCUMENT.replace("flowchart LR", "flowchart LR\n    %% 业务入口").replace(
+            "### 2.1 业务全流程图", "### 2.1 业务全流程图\n文中的 `%%` 是字面量。%% 编写备注 %%"
+        )
+        self.assertEqual([], self.validate_text(document))
+
+    def test_overview_must_be_first_and_unique(self):
+        for preceding in ("### 入口详情\n说明入口。\n", "### 2.1 业务全流程图\n重复标题。\n"):
+            document = VALID_DOCUMENT.replace("### 2.1 业务全流程图", preceding + "### 2.1 业务全流程图")
+            self.assertTrue(any("首个三级标题" in e for e in self.validate_text(document)))
+
+    def test_field_definitions_must_be_in_their_chapter(self):
+        detail = "### DATA-01 示例实体\n沿用现有示例实体，不新增或调整数据库字段。\n" + DATA_FIELDS
+        document = VALID_DOCUMENT.replace(detail, "见接口章节。").replace("## 6. 数据库设计", detail + "\n## 6. 数据库设计")
+        self.assertIn("DATA-01 应定义在“数据库设计”章节", self.validate_text(document))
+
+    def test_contract_field_tables_without_any_object_definition_are_reported(self):
+        document = VALID_DOCUMENT.replace("### DATA-01 示例实体", "### 示例实体").replace("读取 DATA-01", "读取示例表")
+        self.assertTrue(any("定义 DATA- 编号" in e for e in self.validate_text(document)))
+
+    def test_pure_reuse_still_documents_consumed_fields(self):
+        document = VALID_DOCUMENT.replace(DATA_FIELDS, "复用已核验的 examples.sql。")
+        self.assertTrue(any("DATA-01" in e and "字段" in e for e in self.validate_text(document)))
+
+    def test_non_http_contract_can_describe_its_transport(self):
+        document = VALID_DOCUMENT.replace("`GET /api/examples/{id}` 返回示例详情。", "内部消息 topic 为 example.loaded，不开放公网 REST 接口。").replace(
+            REQUEST_AND_RESPONSE, "| 事件字段 | 类型 | 含义 |\n| --- | --- | --- |\n| id | long | 命中记录的标识 |"
+        )
+        self.assertEqual([], self.validate_text(document))
+
+    def test_response_field_cannot_supply_missing_path_input(self):
+        document = VALID_DOCUMENT.replace("| Path id | long | 必填正整数，示例记录标识 |\n", "")
+        self.assertTrue(any("路径参数 id" in e for e in self.validate_text(document)))
+
+    def test_path_parameter_must_use_the_declared_location(self):
+        for location in ("Query", "Body", "Header", "Cookie"):
+            with self.subTest(location=location):
+                document = VALID_DOCUMENT.replace("Path id", location + " id")
+                self.assertTrue(any("路径参数 id" in e for e in self.validate_text(document)))
+        document = VALID_DOCUMENT.replace(REQUEST_AND_RESPONSE, """成功返回 200。
+
+| 参数位置 | 参数名 | 类型 |
+| --- | --- | --- |
+| 路径 | id | long |
+| 返回 | id | long |""")
+        self.assertEqual([], self.validate_text(document))
+
+    def test_shared_cookie_or_error_contract_cannot_replace_success_response(self):
+        document = VALID_DOCUMENT.replace("GET /api/examples/{id}", "GET /api/examples/mine")
+        for fields in (
+            "沿用 ERR-01 的会话字段。",
+            "错误响应字段见 ERR-01。",
+            "#### 错误响应\n| 字段名 | 类型 |\n| --- | --- |\n| message | string |",
+        ):
+            with self.subTest(fields=fields):
+                errors = self.validate_text(document.replace(REQUEST_AND_RESPONSE, "成功返回 200。\n" + fields))
+                self.assertTrue(any("API-01" in e and "字段" in e for e in errors))
+
+    def test_shared_success_response_or_no_content_is_allowed(self):
+        document = VALID_DOCUMENT.replace("GET /api/examples/{id}", "GET /api/examples/mine")
+        for fields in ("成功返回 200，响应字段复用本章的示例详情响应结构。", "成功时返回 204，无响应体。"):
+            with self.subTest(fields=fields):
+                result = document.replace(REQUEST_AND_RESPONSE, fields)
+                if "200" in fields:
+                    result = result.replace("## 6. 数据库设计", "### 示例详情响应结构\n" + REQUEST_AND_RESPONSE + "\n## 6. 数据库设计")
+                self.assertEqual([], self.validate_text(result))
+
+    def test_missing_summary_is_reported(self):
+        document = VALID_DOCUMENT.replace("> [!summary] 文档定位\n> 作为实现设计基线。", "")
+        self.assertTrue(any("摘要" in e for e in self.validate_text(document)))
+
+    def test_empty_summary_cannot_borrow_the_first_chapter(self):
+        empty = VALID_DOCUMENT.replace("> 作为实现设计基线。", ">")
+        self.assertTrue(any("摘要" in e for e in self.validate_text(empty)))
+        filled = VALID_DOCUMENT.replace("> 作为实现设计基线。", ">\n> 调用方按授权范围查询。")
+        self.assertEqual([], self.validate_text(filled))
+
+    def test_database_chapter_can_explain_external_source_without_a_table(self):
+        start = VALID_DOCUMENT.index("### DATA-01")
+        end = VALID_DOCUMENT.index("## 7. 验收标准")
+        document = VALID_DOCUMENT[:start] + "数据只来自 GET /examples，无持久化依赖。\n" + VALID_DOCUMENT[end:]
+        self.assertEqual([], self.validate_text(document.replace("读取 DATA-01", "读取外部查询结果")))
+
+    def test_fullstack_interaction_cannot_be_folded_into_another_chapter(self):
+        document = VALID_FULLSTACK_DOCUMENT.replace("## 5. 前后端交互设计", "### 操作反馈")
+        self.assertTrue(any("二级标题" in e for e in self.validate_text(document, "fullstack")))
+
+    def test_database_and_api_are_separately_discoverable_and_ordered(self):
+        for changed in (
+            VALID_DOCUMENT.replace("## 6. 数据库设计", "### 数据归属与存储"),
+            VALID_DOCUMENT.replace("## 6. 数据库设计", "## 6. 开发契约"),
+            VALID_DOCUMENT.replace("## 6. 数据库设计", "## 7. 数据库设计"),
+            VALID_DOCUMENT.replace("## 5. API 接口设计", "## 6. 数据库设计\n说明。\n## 5. API 接口设计"),
+        ):
+            with self.subTest(changed=changed):
+                self.assertTrue(any("二级标题" in e for e in self.validate_text(changed)))
 
     def test_body_title_must_match_frontmatter_title(self):
         for document in (
@@ -176,43 +277,43 @@ class ValidateDesignDocumentTest(unittest.TestCase):
 
     def test_required_semantic_section_must_have_content(self):
         document = VALID_DOCUMENT.replace(
-            "## 总体架构\n请求由现有示例模块处理，数据仍归属该模块。\n",
-            "## 总体架构\n",
+            "## 4. 后端系统设计\n请求由现有示例模块处理，数据仍归属该模块。\n",
+            "## 4. 后端系统设计\n",
         )
         errors = self.validate_text(document)
-        self.assertTrue(any("总体架构" in error and "内容为空" in error for error in errors))
+        self.assertTrue(any("后端系统设计" in error and "内容为空" in error for error in errors))
 
     def test_html_comment_does_not_count_as_section_content(self):
         document = VALID_DOCUMENT.replace(
-            "## 总体架构\n请求由现有示例模块处理，数据仍归属该模块。\n",
-            "## 总体架构\n<!-- 仅供模板作者阅读 -->\n",
+            "## 4. 后端系统设计\n请求由现有示例模块处理，数据仍归属该模块。\n",
+            "## 4. 后端系统设计\n<!-- 仅供模板作者阅读 -->\n",
         )
         errors = self.validate_text(document)
-        self.assertTrue(any("总体架构" in error and "内容为空" in error for error in errors))
+        self.assertTrue(any("后端系统设计" in error and "内容为空" in error for error in errors))
 
     def test_titled_bare_callout_does_not_count_as_section_content(self):
         document = VALID_DOCUMENT.replace(
-            "## 总体架构\n请求由现有示例模块处理，数据仍归属该模块。\n",
-            "## 总体架构\n> [!note] 架构说明\n",
+            "## 4. 后端系统设计\n请求由现有示例模块处理，数据仍归属该模块。\n",
+            "## 4. 后端系统设计\n> [!note] 架构说明\n",
         )
         errors = self.validate_text(document)
-        self.assertTrue(any("总体架构" in error and "内容为空" in error for error in errors))
+        self.assertTrue(any("后端系统设计" in error and "内容为空" in error for error in errors))
 
     def test_empty_table_row_does_not_count_as_section_content(self):
         document = VALID_DOCUMENT.replace(
-            "## 总体架构\n请求由现有示例模块处理，数据仍归属该模块。\n",
-            "## 总体架构\n| 模块 | 职责 |\n| --- | --- |\n|  |  |\n",
+            "## 4. 后端系统设计\n请求由现有示例模块处理，数据仍归属该模块。\n",
+            "## 4. 后端系统设计\n| 模块 | 职责 |\n| --- | --- |\n|  |  |\n",
         )
         errors = self.validate_text(document)
-        self.assertTrue(any("总体架构" in error and "内容为空" in error for error in errors))
+        self.assertTrue(any("后端系统设计" in error and "内容为空" in error for error in errors))
 
     def test_empty_markdown_structure_does_not_count_as_section_content(self):
         document = VALID_DOCUMENT.replace(
-            "## 总体架构\n请求由现有示例模块处理，数据仍归属该模块。\n",
-            "## 总体架构\n> [!note] 架构说明\n>\n-\n",
+            "## 4. 后端系统设计\n请求由现有示例模块处理，数据仍归属该模块。\n",
+            "## 4. 后端系统设计\n> [!note] 架构说明\n>\n-\n",
         )
         errors = self.validate_text(document)
-        self.assertTrue(any("总体架构" in error and "内容为空" in error for error in errors))
+        self.assertTrue(any("后端系统设计" in error and "内容为空" in error for error in errors))
 
     def test_flow_and_acceptance_link_without_navigation(self):
         table = """| 场景 | 触发与主体 | 调用与契约 | 处理与数据状态 | 结果与反馈 | 异常恢复与验收 |
@@ -243,14 +344,14 @@ class ValidateDesignDocumentTest(unittest.TestCase):
             "| FLOW-01 示例查询 | 已授权调用方发起查询 | API-01 | 示例模块读取 DATA-01，不改变业务状态 | 返回查询结果 | ERR-01；AC-01 |",
             "| FLOW-01 示例查询 | 已授权调用方发起查询 | 模块内本地动作 | 读取内存快照，不持久化且不改变业务状态 | 返回查询结果 | 失败直接返回调用方；AC-01 |",
         ).replace(
-            "## 接口契约\n### API-01 示例查询接口\n`GET /api/examples/{id}` 返回示例详情。\n" + REQUEST_AND_RESPONSE,
-            "## 接口契约\n本场景为模块内本地动作，不新增或调整接口。",
+            "## 5. API 接口设计\n### API-01 示例查询接口\n`GET /api/examples/{id}` 返回示例详情。\n" + REQUEST_AND_RESPONSE,
+            "## 5. API 接口设计\n本场景为模块内本地动作，不新增或调整接口。",
         ).replace(
-            "## 数据模型与数据库设计\n### DATA-01 示例实体\n沿用现有示例实体，不新增或调整数据库字段。\n" + DATA_FIELDS,
-            "## 数据模型与数据库设计\n本场景只读取内存快照，不访问或调整持久化数据。",
+            "## 6. 数据库设计\n### DATA-01 示例实体\n沿用现有示例实体，不新增或调整数据库字段。\n" + DATA_FIELDS,
+            "## 6. 数据库设计\n本场景只读取内存快照，不访问或调整持久化数据。",
         ).replace(
-            "## 异常与恢复\n### ERR-01 查询失败恢复\n参数错误由调用方修正，基础设施错误停止自动重试并告警。",
-            "## 异常与恢复\n失败直接返回调用方，不建立跨流程统一错误策略。",
+            "### ERR-01 查询失败恢复\n参数错误由调用方修正，基础设施错误停止自动重试并告警。",
+            "失败直接返回调用方，不建立跨流程统一错误策略。",
         )
         self.assertEqual([], self.validate_text(document))
 
@@ -409,8 +510,10 @@ class ValidateDesignDocumentTest(unittest.TestCase):
                     path.write_text((assets / filename).read_text(encoding="utf-8"), encoding="utf-8")
                     errors = validate_document(path, mode)
                 self.assertTrue(any("Frontmatter" in error and "占位符" in error for error in errors))
-                # 模板骨架自身的表格结构必须始终合法，防止坏表格被复制进正式设计。
-                self.assertFalse(any("表格分隔行" in error for error in errors))
+                for error in errors:
+                    self.assertFalse(any(fragment in error for fragment in (
+                        "二级标题", "首个三级标题", "缺少有业务连线", "表格分隔行", "列数不一致", "缺少有效数据行"
+                    )), error)
 
     def test_table_separator_column_mismatch_fails(self):
         text = VALID_DOCUMENT + "\n| 字段名 | 类型 | 业务语义 |\n| --- | --- |\n"
@@ -454,7 +557,7 @@ class ValidateDesignDocumentTest(unittest.TestCase):
         self.assertTrue(any("待确认" in error for error in errors))
 
     def test_corrected_history_heading_does_not_count_as_pending(self):
-        document = VALID_DOCUMENT + "\n## 已校正：原待确认项\n该事项已经依据最新基线完成校正。\n"
+        document = VALID_DOCUMENT + "\n### 已校正：原待确认项\n该事项已经依据最新基线完成校正。\n"
         self.assertEqual([], self.validate_text(document))
 
     def test_flow_style_tags_and_related_pass(self):
@@ -496,12 +599,9 @@ class ValidateDesignDocumentTest(unittest.TestCase):
         diagram = "\n> ~~~mermaid\n> sequenceDiagram\n>   Page->>Service: GET /bookings/{id}\n> ~~~"
         self.assertEqual([], self.validate_text(VALID_DOCUMENT + diagram))
 
-    def test_business_titles_and_inline_frontend_flow(self):
-        document = VALID_FULLSTACK_DOCUMENT.replace("总体架构", "由谁接收查询").replace(
-            "## 前端设计\n页面入口、权限、页面状态和失败恢复均已定义。\n", ""
-        ).replace("### FLOW-01 示例查询", "### 读者查询详情（FLOW-01）").replace(
-            "调用方发起查询，服务校验后返回结果", "页面提交查询，服务校验后页面显示结果"
-        )
+    def test_business_titles_and_only_one_global_diagram(self):
+        document = VALID_FULLSTACK_DOCUMENT.replace("### FLOW-01 示例查询", "### 读者查询详情（FLOW-01）")
+        self.assertEqual(1, document.count("```mermaid"))
         self.assertEqual([], self.validate_text(document, "fullstack"))
 
     def test_flow_cannot_borrow_a_nested_acceptance_as_its_only_content(self):
@@ -539,6 +639,10 @@ class ValidateDesignDocumentTest(unittest.TestCase):
         errors = self.validate_text(document)
         for message in ("HTTP 方法", "资源路径", "成功 HTTP 状态码"):
             self.assertTrue(any(message in e for e in errors))
+
+    def test_route_and_http_status_also_identify_a_rest_contract(self):
+        document = VALID_DOCUMENT.replace("GET /api/examples/{id}", "/api/examples/{id}")
+        self.assertIn("API-01 缺少 HTTP 方法", self.validate_text(document))
 
     def test_cli_exit_codes_are_automated(self):
         with TemporaryDirectory() as temp_dir:

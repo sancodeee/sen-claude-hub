@@ -21,7 +21,7 @@
 | `jenkins-cli` | 1.0.2 | Productivity | 本机 Jenkins CLI 使用指南与高风险操作边界控制 |
 | `git-worktree-helper` | 2.1.5 | Productivity | 创建 / 清理 Git worktree 并同步本地代理与项目配置 |
 | `trip-forge` | 1.8.2 | Productivity | 调研并生成自包含、移动端优先的 HTML 旅行攻略报告，支持按天横滑与全程展开 |
-| `obsidian-solution-designer` | 2.0.0 | Productivity | 为人工评审与开发交接编写业务场景连贯、接口和数据库字段完整的详细设计 |
+| `obsidian-solution-designer` | 3.0.0 | Productivity | 以全流程图说明业务，分章定义 API、数据库字段与可观察的验收结果 |
 | `resume-forge` | 1.0.1 | Productivity | 基于真实材料撰写、优化或审阅中文 Markdown 简历，并可按 JD 定制 |
 
 ## 🚀 快速开始

@@ -52,9 +52,9 @@
     },
     {
       "name": "obsidian-solution-designer",
-      "description": "面向待实现的软件需求，生成便于人工评审和开发交接的后端或全栈详细设计，覆盖业务场景、字段级契约与失败恢复。",
+      "description": "为待实现需求生成后端或全栈详细设计，用业务全流程图说明整体方案，独立定义 API、数据库字段及验收标准。",
       "source": "./plugins/obsidian-solution-designer",
-      "version": "2.0.0"
+      "version": "3.0.0"
     },
     {
       "name": "resume-forge",

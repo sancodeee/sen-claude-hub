@@ -192,25 +192,68 @@ DIAGRAM_TYPES = re.compile(
 )
 
 
-def review_code_blocks(body: str) -> tuple[str, list[str]]:
+FLOWCHART_DECLARATION = re.compile(r"^(?:flowchart|graph)\s+(?:TB|TD|BT|RL|LR)\b")
+# 连线可以带文字、方向或端点修饰。忽略节点标签中的箭头和注释。
+FLOWCHART_EDGE = re.compile(r"\w[\w-]*\s*[<ox]?(?:--+[>ox]|---+|==+>|===+|-\.+->?)\s*(?:\|[^|]*\|\s*)?\w")
+NODE_LABEL = re.compile(r'"[^"]*"|\[[^\]]*\]|\([^)]*\)|\{[^}]*\}+|%%.*$')
+NOTE_COMMENT_OR_CODE = re.compile(r"(?<!\\)%%|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
+
+
+def visible_note_line(line: str, in_comment: bool) -> tuple[str, bool]:
+    """去掉 Obsidian 的跨行批注；行内代码中的 %% 是字面量。"""
+    parts: list[str] = []
+    while line:
+        if in_comment:
+            _, closing, line = line.partition("%%")
+            in_comment = not closing
+            continue
+        token = NOTE_COMMENT_OR_CODE.search(line)
+        if not token:
+            parts.append(line)
+            break
+        parts.append(line[:token.start()])
+        in_comment = token[0] == "%%"
+        if not in_comment:
+            parts.append(token[0])
+        line = line[token.end():]
+    return "".join(parts), in_comment
+
+
+def review_code_blocks(body: str) -> tuple[str, list[str], set[int]]:
     """从结构检查中剔除图块，并单独检查实现片段与围栏完整性。"""
     lines: list[str] = []
     errors: list[str] = []
     marker = ""
     is_diagram = False
     diagram_started = False
+    flowcharts: set[int] = set()
+    is_flowchart = has_edge = False
+    opening_line = 0
     in_list = False
+    in_note_comment = False
     for number, line in enumerate(body.splitlines(), 1):
+        if not marker and ("%%" in line or in_note_comment):
+            line, in_note_comment = visible_note_line(line, in_note_comment)
         content = re.sub(r"^(?:[ \t]*>[ \t]?)+", "", line)
         if marker:
             if fence_close_pattern(marker).match(content):
                 if is_diagram and not diagram_started:
                     errors.append(f"空 Mermaid 图（正文第 {number} 行）")
+                if is_flowchart and has_edge:
+                    flowcharts.add(opening_line)
                 marker = ""
             elif is_diagram and content.strip() and not content.lstrip().startswith("%%"):
-                if not diagram_started and not DIAGRAM_TYPES.match(content.strip()):
-                    errors.append(f"Mermaid 块缺少设计图声明（正文第 {number} 行）")
+                if not diagram_started:
+                    is_flowchart = bool(FLOWCHART_DECLARATION.match(content.strip()))
+                    if not DIAGRAM_TYPES.match(content.strip()):
+                        errors.append(f"Mermaid 块缺少设计图声明（正文第 {number} 行）")
                 diagram_started = True
+                edge_text = NODE_LABEL.sub("", content)
+                has_edge |= bool(FLOWCHART_EDGE.search(edge_text))
+                # Mermaid 自身也用双花括号定义六边形节点。
+                labels = re.sub(r'(?<=\w)\{\{([^{}]+)}}', r'\1', content)
+                if any(pattern.search(labels) for pattern in PLACEHOLDER_PATTERNS):
+                    errors.append(f"设计图存在未替换占位符（正文第 {number} 行）")
                 if IMPLEMENTATION_PATTERN.search(content):
                     errors.append(f"设计图包含实现片段（正文第 {number} 行）")
             lines.append("")
@@ -220,6 +263,8 @@ def review_code_blocks(body: str) -> tuple[str, list[str]]:
             marker = opening.group(2)
             is_diagram = opening.group(3).strip().lower() == "mermaid"
             diagram_started = False
+            is_flowchart = has_edge = False
+            opening_line = number
             if not is_diagram:
                 errors.append(f"设计文档禁止实现代码块，请用字段表或业务规则表达（正文第 {number} 行）")
             lines.append("")
@@ -236,7 +281,7 @@ def review_code_blocks(body: str) -> tuple[str, list[str]]:
         lines.append(line)
     if marker:
         errors.append("Markdown 代码块未闭合")
-    return "\n".join(lines), errors
+    return "\n".join(lines), errors, flowcharts
 
 
 HEADING_PATTERN = re.compile(r"(?m)^(#{1,6})[ \t]+(.+?)[ \t]*$")
@@ -378,6 +423,58 @@ def definition_id(heading: str) -> str | None:
     return None
 
 
+CHAPTERS = (
+    "需求背景与设计目标", "业务流程设计", "业务规则设计", "后端系统设计",
+    "前后端交互设计", "API 接口设计", "数据库设计", "验收标准",
+)
+DEFINITION_CHAPTER = {"FLOW": "业务流程设计", "API": "API 接口设计", "DATA": "数据库设计", "AC": "验收标准"}
+OVERVIEW = "2.1 业务全流程图"
+
+
+def validate_outline(prose: str, mode: str, flowcharts: set[int], errors: list[str]) -> None:
+    chapters = [name for name in CHAPTERS if mode == "fullstack" or name != "前后端交互设计"]
+    expected = [f"{i}. {name}" for i, name in enumerate(chapters, 1)]
+    actual: list[str] = []
+    chapter = ""
+    in_overview = False
+    flow_subsections: list[str] = []
+    overview_found = False
+    interaction_lines: list[str] = []
+    for number, line in enumerate(prose.splitlines(), 1):
+        heading = HEADING_PATTERN.fullmatch(line)
+        if heading:
+            level, title = len(heading[1]), heading[2].strip()
+            in_overview = level == 3 and title == OVERVIEW
+            if level <= 2:
+                chapter = ""
+                if level == 2:
+                    actual.append(title)
+                    chapter = re.sub(r"^\d+\.\s+", "", title)
+            if level == 3 and chapter == "业务流程设计":
+                flow_subsections.append(title)
+            identifier = definition_id(title)
+            if identifier:
+                owner = DEFINITION_CHAPTER.get(identifier.split("-")[0])
+                if owner and owner != chapter:
+                    errors.append(f"{identifier} 应定义在“{owner}”章节")
+        elif chapter == "前后端交互设计":
+            interaction_lines.append(line)
+        if chapter == "业务流程设计" and in_overview and number in flowcharts:
+            overview_found = True
+
+    if actual != expected:
+        errors.append("二级标题、编号与顺序应为：" + " → ".join(expected))
+    if flow_subsections[:1] != [OVERVIEW] or flow_subsections.count(OVERVIEW) != 1:
+        errors.append(f"业务流程设计的首个三级标题应为唯一的“{OVERVIEW}”")
+    if not overview_found:
+        errors.append(f"“{OVERVIEW}”中缺少有业务连线的 Mermaid 全流程图（flowchart 或 graph）")
+    if mode == "fullstack" and not re.search(
+        r"页面|前端|界面|按钮|表单|弹窗|浏览器|客户端|用户|点击|刷新|提交|展示|显示|反馈|\b(?:UI|page|form|screen|button)\b",
+        "\n".join(interaction_lines), re.I,
+    ):
+        errors.append("全栈方案应在前后端交互设计中写明用户入口、操作或可见反馈")
+
+
 def numbered_sections(prose: str) -> list[tuple[str, str, str]]:
     """把普通子节归入最近的编号祖先，遇到嵌套编号时切换所属定义。"""
     headings = list(HEADING_PATTERN.finditer(prose))
@@ -452,11 +549,20 @@ def validate_contract_evidence(identifier: str, heading: str, body: str, errors:
     if not identifier.startswith(("API-", "DATA-")):
         return
     field_names: set[str] = set()
-    has_input = False
+    path_names: set[str] = set()
     has_output = False
-    for header, rows in markdown_tables(body):
+    tables = (
+        (section.partition("\n")[0] if section.startswith("#") else "", header, rows)
+        for section in re.split(r"(?m)(?=^#{2,6}[ \t])", body)
+        for header, rows in markdown_tables(section)
+    )
+    for title, header, rows in tables:
         columns = table_cells(header)
-        names = [i for i, value in enumerate(columns) if re.search(r"字段|参数|属性|名称|name|field", value, re.I)]
+        names = [
+            i for i, value in enumerate(columns)
+            if re.search(r"字段|参数|属性|名称|name|field", value, re.I)
+            and value.strip() not in {"参数位置", "参数方向", "字段位置", "字段方向", "参数类型", "字段类型"}
+        ]
         types = [i for i, value in enumerate(columns) if re.search(r"类型|格式|type", value, re.I)]
         if not names or not types:
             continue
@@ -472,40 +578,55 @@ def validate_contract_evidence(identifier: str, heading: str, body: str, errors:
                 # 支持请求与返回分表，也支持用方向列或字段前缀合并成一张表。
                 positions = " ".join(cells[i] for i, column in enumerate(columns)
                                      if i < len(cells) and re.search(r"位置|方向|出入|location|direction", column, re.I))
-                labels = " ".join((header, field_name, positions))
-                has_input |= bool(re.search(r"请求|入参|路径参数|\b(?:Path|Query|Body|Header|Cookie|Request)\b", labels, re.I))
-                has_output |= bool(re.search(r"返回|响应|出参|\b(?:Response|Output)\b", labels, re.I))
+                labels = " ".join((title, header, field_name, positions))
+                location = f"{positions} {field_name}"
+                path_location = re.search(r"(?:路径(?:参数|变量)?|\bPath\b)", location, re.I)
+                path_table = re.search(r"路径参数|路径变量|\bPath\b", title + " " + columns[names[0]], re.I)
+                other_location = re.search(r"Query|Body|Header|Cookie|Response|查询|请求体|请求头|响应|返回", location, re.I)
+                if path_location or (path_table and not other_location):
+                    path_names.add(field_name)
+                if not re.search(r"错误|失败|异常|\berror\b", labels, re.I) or "成功" in labels:
+                    has_output |= bool(re.search(r"返回|响应|出参|\b(?:Response|Output)\b", labels, re.I))
     if identifier.startswith("DATA-"):
-        if field_names:
-            return
-        if "复用" in body and re.search(r"\[\[|\]\(|\S+\.(?:sql|java|xml|ya?ml|prisma|md)\b", body):
-            return
-        errors.append(f"{identifier} 缺少字段及类型表，纯复用模型可引用已核验的结构与相关字段")
+        if not field_names:
+            errors.append(f"{identifier} 缺少字段及类型表，复用表也应列出本需求使用的字段")
         return
 
     contract = heading + "\n" + body
     method = re.search(r"(?<![A-Za-z])(?:GET|POST|PATCH|PUT|DELETE|HEAD|OPTIONS)(?![A-Za-z])", contract)
-    if not method and not re.search(r"\bREST(?:ful)?\b|HTTP\s*(?:接口|端点|方法)", contract, re.I):
-        return  # RPC、事件和定时任务按实际传输语义走查
-    if not method:
-        errors.append(f"{identifier} 缺少 HTTP 方法")
+    transport = re.sub(
+        r"(?:非|无|不(?:是|提供|涉及|开放|使用|通过|采用)?)\s*(?:公网|对外)?\s*(?:REST(?:ful)?|HTTP)\s*(?:接口|端点)?",
+        "", contract, flags=re.I,
+    )
+    explicit_http = re.search(r"(?<![A-Za-z])REST(?:ful)?(?![A-Za-z])|HTTP\s*(?:接口|端点|方法)", transport, re.I)
     routes = re.findall(r"(?:^|[\s\x60|（(：:])(/[\w/{}.:%?&=~-]*)", contract, re.M)
+    if not method:
+        http_status = re.search(r"HTTP\s*[1-5]\d\d|(?:成功返回|状态码为?)\s*2\d\d", contract, re.I)
+        if not explicit_http and not (routes and http_status):
+            return  # 其他传输按其实际语义走查
+        errors.append(f"{identifier} 缺少 HTTP 方法")
     if not routes:
         errors.append(f"{identifier} 缺少资源路径")
     path_fields = {name for route in routes for name in re.findall(r"\{([A-Za-z_]\w*)\}", route)}
     for name in sorted(path_fields):
-        if not any(re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", field) for field in field_names):
+        if not any(re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", field) for field in path_names):
             errors.append(f"{identifier} 的路径参数 {name} 缺少字段及类型定义")
     if not re.search(r"(?<![A-Za-z0-9_])2\d\d(?![A-Za-z0-9_])", contract):
         errors.append(f"{identifier} 缺少成功 HTTP 状态码")
-    response_defined_elsewhere = re.search(
-        r"无响应体|无返回体|无正文|204\b|(?:共用|共享|复用|引用|沿用|见).{0,24}(?:响应|返回|字段)", body
+    success_clauses = [
+        clause for clause in re.split(r"[。；;，,\n]", body)
+        if not re.search(r"错误|失败|异常|\b[45]\d\d\b", clause) or "成功" in clause
+    ]
+    no_response_body = any(re.search(r"无响应体|无返回体|无正文|\b204\b", clause) for clause in success_clauses)
+    shared_response = any(
+        re.search(r"共用|共享|复用|引用|沿用|见", clause)
+        and re.search(r"成功响应|成功返回|响应字段|返回字段|响应信封|响应结构|返回结构", clause)
+        for clause in success_clauses
     )
-    if not field_names and not response_defined_elsewhere:
+    if not field_names and not (no_response_body or shared_response):
         errors.append(f"{identifier} 的 REST 契约缺少字段及类型表")
-    elif has_input and not has_output and not response_defined_elsewhere:
-        if not re.search(r"(?m)^#{2,6}[^\n]*(?:响应|返回|出参|response|output)", body, re.I):
-            errors.append(f"{identifier} 已定义请求字段，仍缺少响应字段定义")
+    elif not has_output and not (no_response_body or shared_response):
+        errors.append(f"{identifier} 缺少响应字段定义")
 
 
 
@@ -563,7 +684,7 @@ def validate_document(path: Path, expected_mode: str | None = None) -> list[str]
         errors.append(f"tags 必须包含设计模式 {mode}")
 
     body_without_comments = strip_html_comments(body)
-    prose, code_errors = review_code_blocks(body_without_comments)
+    prose, code_errors, flowcharts = review_code_blocks(body_without_comments)
     errors.extend(code_errors)
     for pattern in PLACEHOLDER_PATTERNS:
         if pattern.search(prose):
@@ -578,15 +699,29 @@ def validate_document(path: Path, expected_mode: str | None = None) -> list[str]
         errors.append("正文一级标题必须存在且只能包含一个")
     elif body_titles[0].strip() != frontmatter_title:
         errors.append("正文一级标题必须存在并与 Frontmatter title 一致")
+    summary = re.match(
+        r"\s*#[ \t]+[^\n]+\n\s*>[ \t]*\[!summary\][^\n]*\n((?:>[^\n]*(?:\n|$))+)",
+        structural_prose, re.I,
+    )
+    if not summary or not has_meaningful_content(re.sub(r"(?m)^>[ \t]?", "", summary[1])):
+        errors.append("正文应以一级标题和包含设计结论的 summary 摘要开头")
     errors.extend(validate_tables(structural_prose))
+    if mode in {"backend", "fullstack"}:
+        validate_outline(structural_prose, mode, flowcharts, errors)
 
     sections = markdown_sections(structural_prose)
     for heading, content in sections:
         if not has_meaningful_content(content):
             errors.append(f"章节内容为空: {heading}")
+        contract_chapter = re.fullmatch(r"\d+\. (API 接口设计|数据库设计)", heading)
+        if contract_chapter:
+            prefix = "API-" if contract_chapter[1] == "API 接口设计" else "DATA-"
+            has_definition = any(key.startswith(prefix) for key, _, _ in numbered_sections(content))
+            has_fields = any("字段" in header and "类型" in header for header, _ in markdown_tables(content))
+            has_endpoint = prefix == "API-" and re.search(r"\b(?:GET|POST|PATCH|PUT|DELETE|HEAD|OPTIONS)\s+/", content)
+            if not has_definition and (has_fields or has_endpoint):
+                errors.append(f"{heading} 已描述具体契约，请在对象小节定义 {prefix} 编号")
     validate_closure(structural_prose, errors)
-    if mode == "fullstack" and not re.search(r"页面|前端|界面|按钮|表单|弹窗|浏览器|用户界面|客户端|交互入口|\b(?:UI|page|form|screen|button|client-side)\b", structural_prose, re.I):
-        errors.append("全栈方案缺少用户入口、操作或可见反馈，请在对应业务场景写明")
     if any(
         any(term in heading for term in ("待确认", "当前缺口"))
         and not heading.startswith(("已校正", "已确认", "校正记录"))
