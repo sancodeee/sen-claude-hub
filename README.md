@@ -2,13 +2,13 @@
 
 > 一个同时面向 **Claude Code** 与 **Codex** 的个人插件市场（Plugin Marketplace）。
 
-`sen-claude-hub` 把一组日常开发中高频使用的能力打包成可一键安装的插件，并通过统一的市场清单分发。每个插件都同时提供 Claude Code（`.claude-plugin/`）与 Codex（`.codex-plugin/`）两套清单，因此无论你使用哪个平台，都能用同一个仓库完成安装与调用。
+Claude Code 和 Codex 通过各自的市场清单分发同一组插件。两端共享每个插件的技能文件。
 
 ## ✨ 特性
 
-- **双平台支持**：同一仓库同时被 Claude Code 与 Codex 识别。
-- **开箱即用**：内置 9 个插件，覆盖代码规范、自动化测试、数据爬取、运维、旅行规划、详细方案设计、简历写作等场景。
-- **命令 + 技能形态**：每个插件提供 slash 命令（`commands/`）与技能（`skills/`），可显式调用，也可由模型按需触发。
+- 市场收录 **9 个可按需安装的插件**，覆盖代码规范、自动化测试、数据爬取、运维、旅行规划、详细方案设计和简历写作等场景。
+- Claude Code 提供插件斜杠命令。Codex 可以根据任务描述选择技能，也可以用技能名显式调用，例如 `$trip-forge`。
+- 部分插件需要额外的运行环境。例如，Jenkins CLI 需要 Java 和目标服务的 CLI JAR。参见 [Jenkins CLI 安装说明](./plugins/jenkins-cli/README.md)。
 
 ## 📦 插件清单
 
@@ -26,17 +26,19 @@
 
 ## 🚀 快速开始
 
-**Claude Code**（添加市场后即可安装插件）：
+以安装 `trip-forge` 为例，在 **Claude Code 会话**中运行以下命令。
 
 ```text
 /plugin marketplace add sancodeee/sen-claude-hub
 /plugin install trip-forge@sen-claude-hub
 ```
 
-**Codex**（克隆仓库后从本地市场添加）：
+使用 **Codex CLI** 时，在终端依次克隆仓库、注册本地市场并安装插件。
 
 ```bash
 git clone https://github.com/sancodeee/sen-claude-hub.git
+codex plugin marketplace add ./sen-claude-hub
+codex plugin add trip-forge@sen-claude-hub
 ```
 
 完整步骤、逐插件调用示例与故障排查，请阅读使用指南。
@@ -59,15 +61,15 @@ sen-claude-hub/
     └── <plugin-name>/
         ├── .claude-plugin/plugin.json   # Claude Code 插件清单
         ├── .codex-plugin/plugin.json    # Codex 插件清单（含 interface 元数据）
-        ├── commands/                    # slash 命令
-        └── skills/                      # 技能（SKILL.md / assets / references）
+        ├── commands/                    # Claude Code 斜杠命令
+        └── skills/                      # 两端共享的技能与配套资源
 ```
 
 - `.claude-plugin/marketplace.json`：供 Claude Code 解析的市场与插件索引。
 - `.agents/plugins/marketplace.json`：供 Codex 解析的市场与插件索引。
-- `plugins/*`：每个插件的实际内容，两个平台共享同一份命令与技能。
+- `plugins/*`：每个插件的清单、命令和技能源码。
 
-## 👤 作者与许可
+## 👤 作者与仓库
 
 - 作者：sen（<https://github.com/sancodeee>）
 - 仓库：<https://github.com/sancodeee/sen-claude-hub>
