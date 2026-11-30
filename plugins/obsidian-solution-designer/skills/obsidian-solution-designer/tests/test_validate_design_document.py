@@ -12,6 +12,15 @@ sys.path.insert(0, str(SKILL_ROOT / "scripts"))
 from validate_design_document import main, validate_document
 
 
+REQUEST_AND_RESPONSE = """成功返回 200。\n\n| 位置与字段 | 类型 | 约束与语义 |
+| --- | --- | --- |
+| Path id | long | 必填正整数，示例记录标识 |
+| 返回 id | long | 非空，命中记录的标识 |"""
+DATA_FIELDS = """| 字段名 | 类型 | 约束与含义 |
+| --- | --- | --- |
+| id | BIGINT | 主键，非空 |"""
+
+
 VALID_DOCUMENT = """---
 title: 示例详细设计方案
 aliases:
@@ -56,9 +65,11 @@ source:
 ## 接口契约
 ### API-01 示例查询接口
 `GET /api/examples/{id}` 返回示例详情。
+""" + REQUEST_AND_RESPONSE + """
 ## 数据模型与数据库设计
 ### DATA-01 示例实体
 沿用现有示例实体，不新增或调整数据库字段。
+""" + DATA_FIELDS + """
 ## 异常与恢复
 ### ERR-01 查询失败恢复
 参数错误由调用方修正，基础设施错误停止自动重试并告警。
@@ -119,7 +130,7 @@ class ValidateDesignDocumentTest(unittest.TestCase):
     def test_valid_fullstack_document_passes(self):
         self.assertEqual([], self.validate_text(VALID_FULLSTACK_DOCUMENT, "fullstack"))
 
-    def test_fullstack_frontend_section_must_be_h2_with_content(self):
+    def test_frontend_behavior_can_use_a_business_subheading(self):
         empty_section = VALID_FULLSTACK_DOCUMENT.replace(
             "## 前端设计\n页面入口、权限、页面状态和失败恢复均已定义。\n",
             "## 前端设计\n",
@@ -128,10 +139,8 @@ class ValidateDesignDocumentTest(unittest.TestCase):
             "## 前端设计\n页面入口、权限、页面状态和失败恢复均已定义。\n",
             "### 前端接口\n页面入口、权限、页面状态和失败恢复均已定义。\n",
         )
-        for document in (empty_section, fake_subheading):
-            with self.subTest(document=document):
-                errors = self.validate_text(document, "fullstack")
-                self.assertTrue(any("前端设计" in error for error in errors))
+        self.assertTrue(any("内容为空" in e for e in self.validate_text(empty_section, "fullstack")))
+        self.assertEqual([], self.validate_text(fake_subheading, "fullstack"))
 
     def test_compact_six_section_backend_document_passes(self):
         self.assertEqual(6, VALID_COMPACT_BACKEND_DOCUMENT.count("\n## "))
@@ -205,14 +214,17 @@ class ValidateDesignDocumentTest(unittest.TestCase):
         errors = self.validate_text(document)
         self.assertTrue(any("总体架构" in error and "内容为空" in error for error in errors))
 
-    def test_document_requires_populated_closure_navigation(self):
+    def test_flow_and_acceptance_link_without_navigation(self):
         table = """| 场景 | 触发与主体 | 调用与契约 | 处理与数据状态 | 结果与反馈 | 异常恢复与验收 |
 | --- | --- | --- | --- | --- | --- |
 | FLOW-01 示例查询 | 已授权调用方发起查询 | API-01 | 示例模块读取 DATA-01，不改变业务状态 | 返回查询结果 | ERR-01；AC-01 |
 
 """
-        errors = self.validate_text(VALID_DOCUMENT.replace(table, ""))
-        self.assertTrue(any("闭环导航" in error for error in errors))
+        direct = VALID_DOCUMENT.replace(table, "").replace(
+            "### FLOW-01 示例查询\n", "### 示例查询（FLOW-01）\n通过 API-01 读取 DATA-01；失败见 ERR-01。\n"
+        ).replace("### AC-01 示例查询验收\n", "### 示例查询验收（AC-01）\n核对 FLOW-01。\n")
+        self.assertEqual([], self.validate_text(direct))
+        self.assertTrue(any("未关联" in e for e in self.validate_text(direct.replace("核对 FLOW-01。", ""))))
 
     def test_closure_references_must_resolve_to_defined_sections(self):
         document = VALID_DOCUMENT.replace(
@@ -231,10 +243,10 @@ class ValidateDesignDocumentTest(unittest.TestCase):
             "| FLOW-01 示例查询 | 已授权调用方发起查询 | API-01 | 示例模块读取 DATA-01，不改变业务状态 | 返回查询结果 | ERR-01；AC-01 |",
             "| FLOW-01 示例查询 | 已授权调用方发起查询 | 模块内本地动作 | 读取内存快照，不持久化且不改变业务状态 | 返回查询结果 | 失败直接返回调用方；AC-01 |",
         ).replace(
-            "## 接口契约\n### API-01 示例查询接口\n`GET /api/examples/{id}` 返回示例详情。",
+            "## 接口契约\n### API-01 示例查询接口\n`GET /api/examples/{id}` 返回示例详情。\n" + REQUEST_AND_RESPONSE,
             "## 接口契约\n本场景为模块内本地动作，不新增或调整接口。",
         ).replace(
-            "## 数据模型与数据库设计\n### DATA-01 示例实体\n沿用现有示例实体，不新增或调整数据库字段。",
+            "## 数据模型与数据库设计\n### DATA-01 示例实体\n沿用现有示例实体，不新增或调整数据库字段。\n" + DATA_FIELDS,
             "## 数据模型与数据库设计\n本场景只读取内存快照，不访问或调整持久化数据。",
         ).replace(
             "## 异常与恢复\n### ERR-01 查询失败恢复\n参数错误由调用方修正，基础设施错误停止自动重试并告警。",
@@ -319,7 +331,7 @@ class ValidateDesignDocumentTest(unittest.TestCase):
 
     def test_closure_definition_must_have_content(self):
         document = VALID_DOCUMENT.replace(
-            "### API-01 示例查询接口\n`GET /api/examples/{id}` 返回示例详情。\n",
+            "### API-01 示例查询接口\n`GET /api/examples/{id}` 返回示例详情。\n" + REQUEST_AND_RESPONSE + "\n",
             "### API-01 示例查询接口\n",
         )
         errors = self.validate_text(document)
@@ -462,30 +474,71 @@ class ValidateDesignDocumentTest(unittest.TestCase):
         )
         self.assertEqual([], self.validate_text(document))
 
-    def test_closed_fenced_code_is_ignored_by_prose_checks(self):
-        document = VALID_DOCUMENT + """
-   ````markdown
-{{value}}
-[[代码示例]]
-## 待确认问题
-````
-~~~text
-{{another_value}}
-[[另一个代码示例]]
-~~~
-"""
-        self.assertEqual([], self.validate_text(document))
+    def test_implementation_snippets_are_rejected(self):
+        snippets = (
+            "~~~java\nreturn booking;\n~~~",
+            "> ~~~sql\n> SELECT id FROM bookings;\n> ~~~",
+            "    ~~~\nif valid then accept\n    ~~~",
+            "- ~~~python\n    print(1)\n    ~~~",
+            "行内 \x60ALTER TABLE booking ADD state INT\x60",
+            "    def cancel(booking):",
+            "    booking.cancel()",
+            "业务说明：\x60return result;\x60",
+            "<pre>cancelBooking()</pre>",
+            "~~~mermaid\nSELECT id FROM bookings\n~~~",
+        )
+        for snippet in snippets:
+            with self.subTest(snippet=snippet):
+                errors = self.validate_text(VALID_DOCUMENT + "\n" + snippet)
+                self.assertTrue(any("实现" in e or "设计图声明" in e for e in errors))
 
-    def test_list_indented_fenced_code_is_ignored_by_prose_checks(self):
-        document = VALID_DOCUMENT + """
-- 示例代码：
-    ````markdown
-    {{value}}
-    [[代码示例]]
-    ## 待确认问题
-    ````
-"""
-        self.assertEqual([], self.validate_text(document))
+    def test_diagram_and_declarative_identifiers_are_allowed(self):
+        diagram = "\n> ~~~mermaid\n> sequenceDiagram\n>   Page->>Service: GET /bookings/{id}\n> ~~~"
+        self.assertEqual([], self.validate_text(VALID_DOCUMENT + diagram))
+
+    def test_business_titles_and_inline_frontend_flow(self):
+        document = VALID_FULLSTACK_DOCUMENT.replace("总体架构", "由谁接收查询").replace(
+            "## 前端设计\n页面入口、权限、页面状态和失败恢复均已定义。\n", ""
+        ).replace("### FLOW-01 示例查询", "### 读者查询详情（FLOW-01）").replace(
+            "调用方发起查询，服务校验后返回结果", "页面提交查询，服务校验后页面显示结果"
+        )
+        self.assertEqual([], self.validate_text(document, "fullstack"))
+
+    def test_flow_cannot_borrow_a_nested_acceptance_as_its_only_content(self):
+        document = VALID_DOCUMENT + "\n## 保存（FLOW-02）\n### 保存成功（AC-02）\n核对 FLOW-02 的状态。"
+        self.assertTrue(any("内容为空: FLOW-02" in e for e in self.validate_text(document)))
+
+    def test_contracts_require_field_evidence(self):
+        for block, identifier in ((REQUEST_AND_RESPONSE, "API-01"), (DATA_FIELDS, "DATA-01")):
+            with self.subTest(identifier=identifier):
+                errors = self.validate_text(VALID_DOCUMENT.replace(block, ""))
+                self.assertTrue(any(identifier in e and "字段" in e for e in errors))
+
+    def test_isolated_contract_fails(self):
+        errors = self.validate_text(VALID_DOCUMENT + "\n### 无人消费的事件（API-09）\n定时发送事件。")
+        self.assertIn("契约未关联业务流程: API-09", errors)
+
+    def test_fullstack_requires_evidence_of_user_interaction(self):
+        backend = VALID_DOCUMENT.replace("backend", "fullstack")
+        self.assertTrue(any("用户入口" in e for e in self.validate_text(backend, "fullstack")))
+
+    def test_no_content_response_still_requires_path_parameter(self):
+        document = VALID_DOCUMENT.replace(REQUEST_AND_RESPONSE, "成功返回 204，无响应体。")
+        self.assertTrue(any("路径参数 id" in e for e in self.validate_text(document)))
+
+    def test_contract_field_cells_must_contain_a_name_and_type(self):
+        errors = self.validate_text(VALID_DOCUMENT.replace("| id | BIGINT |", "| id |  |"))
+        self.assertTrue(any("DATA-01" in e and "字段" in e for e in errors))
+
+    def test_request_fields_alone_do_not_define_the_response(self):
+        document = VALID_DOCUMENT.replace("| 返回 id | long | 非空，命中记录的标识 |\n", "")
+        self.assertTrue(any("缺少响应字段" in e for e in self.validate_text(document)))
+
+    def test_rest_transport_requires_method_route_and_success_status(self):
+        document = VALID_DOCUMENT.replace("GET /api/examples/{id}", "REST 接口").replace("成功返回 200。", "")
+        errors = self.validate_text(document)
+        for message in ("HTTP 方法", "资源路径", "成功 HTTP 状态码"):
+            self.assertTrue(any(message in e for e in errors))
 
     def test_cli_exit_codes_are_automated(self):
         with TemporaryDirectory() as temp_dir:

@@ -1,22 +1,22 @@
 {
   "name": "obsidian-solution-designer",
-  "version": "1.1.1",
-  "description": "Use for implementation-ready backend or full-stack detailed designs for concrete software requirements, grounded in verified system facts; not for general Obsidian notes, summaries, retrospectives, meeting minutes, or research documents.",
+  "version": "2.0.0",
+  "description": "Create reviewable backend and full-stack designs for pending software changes with end-to-end scenarios and field-level contracts.",
   "author": {
     "name": "sen"
   },
   "skills": "./skills/",
   "interface": {
     "displayName": "需求驱动详细方案设计",
-    "shortDescription": "为待实现的软件需求生成可指导开发的后端或全栈详细设计。",
-    "longDescription": "Use for concrete software requirements that need an implementation-ready backend or full-stack design grounded in repositories, databases, middleware, and source documents. Obsidian is only the delivery format; general notes, summaries, retrospectives, meeting minutes, research reports, and documentation formatting are out of scope. Missing critical facts stop document generation instead of producing low-value drafts.",
+    "shortDescription": "为人工评审与开发交接编写业务场景连贯、接口和数据库字段完整的详细设计",
+    "longDescription": "沿真实业务过程说明关键规则、系统职责、前后端交互与失败恢复，给出完整 REST 和数据库字段契约及可观察验收。仅在关键事实核验后交付设计。",
     "developerName": "sen",
     "category": "Productivity",
     "capabilities": [
-      "Requirements-driven detailed design",
-      "Backend and full-stack interaction closure",
-      "Field-level API and database contracts",
-      "Implementation-design documents formatted for Obsidian"
+      "Scenario-based design review",
+      "End-to-end behavior and recovery",
+      "Field-level REST and database contracts",
+      "Implementation handoff without code snippets"
     ],
     "defaultPrompt": [
       "Create an implementation-ready backend detailed design for this pending software requirement using the provided repository facts.",
